@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { mkdir, copyFile, cp, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -7,10 +8,10 @@ await mkdir(out,{recursive:true});
 for(const file of ['index.html','checkout-links.js','favicon.png','dhanya-share.jpg','kredit-foto.html']) await copyFile(file,join(out,file));
 await cp('assets',join(out,'assets'),{recursive:true});
 await mkdir(join(out,'assets/fleet'),{recursive:true});
+
 const ua='DhanyaGroupStaticCatalogue/1.0 (https://dhanyagroup.id/; catalogue image preparation)';
-function source(file,width){const hash=createHash('md5').update(file).digest('hex').slice(0,2);const n=encodeURIComponent(file);return 'https://upload.wikimedia.org/wikipedia/commons/thumb/'+hash[0]+'/'+hash+'/'+n+'/'+width+'px-'+n}
-function valid(buf){return buf.length>3000&&buf.length<1500000&&buf[0]===255&&buf[1]===216&&buf[2]===255&&buf[buf.length-2]===255&&buf[buf.length-1]===217}
-async function get(file,widths){let err;for(const width of widths){try{const response=await fetch(source(file,width),{headers:{'User-Agent':ua,'Accept':'image/jpeg'},signal:AbortSignal.timeout(15000)});if(!response.ok)throw new Error('HTTP '+response.status);const buf=Buffer.from(await response.arrayBuffer());if(!valid(buf))throw new Error('Invalid JPEG or size limit');return buf}catch(e){err=e}}throw new Error(file+': '+err.message)}
+function source(file,width){const hash=createHash('md5').update(file).digest('hex').slice(0,2);const n=encodeURIComponent(file);const base='https://upload.wikimedia.org/wikipedia/commons/';return width?base+'thumb/'+hash[0]+'/'+hash+'/'+n+'/'+width+'px-'+n:base+hash[0]+'/'+hash+'/'+n}
+async function get(file){const errs=[];for(const width of [960,1280,1024,800,640,0]){try{const response=await fetch(source(file,width),{headers:{'User-Agent':ua,'Accept':'image/jpeg'},signal:AbortSignal.timeout(20000)});if(!response.ok)throw new Error('HTTP '+response.status);const buf=Buffer.from(await response.arrayBuffer());if(buf.length<3000||buf.length>15000000||buf[0]!==255||buf[1]!==216)throw new Error('Invalid JPEG or size limit');const meta=await sharp(buf).metadata();if(meta.width<640)throw new Error('Source too small '+meta.width);return buf}catch(e){errs.push(width+':'+e.message)}}throw new Error(file+': '+errs.join(', '))}
 let bytes=0;
-for(let i=0;i<photos.length;i+=2){await Promise.all(photos.slice(i,i+2).map(async([slug,file])=>{for(const [label,widths] of [[330,[330,320]],[960,[960,800,1024,640]]]){const dest=join(out,'assets/fleet',slug+'-'+label+'.jpg');let buf;try{const local=await readFile(join('assets/fleet',slug+'-'+label+'.jpg'));if(valid(local))buf=local}catch{}if(!buf)buf=await get(file,widths);await writeFile(dest,buf);bytes+=buf.length;console.log('Fleet asset '+slug+'-'+label+' '+buf.length+' bytes');}}))}
+for(let i=0;i<photos.length;i+=2){await Promise.all(photos.slice(i,i+2).map(async([slug,file])=>{const original=await get(file);const meta=await sharp(original).metadata();for(const width of [330,960]){const dest=join(out,'assets/fleet',slug+'-'+width+'.jpg');const buf=await sharp(original).rotate().resize({width,withoutEnlargement:true}).jpeg({quality:80,mozjpeg:true}).toBuffer();await writeFile(dest,buf);bytes+=buf.length;console.log('Fleet asset '+slug+'-'+width+' '+buf.length+' bytes (source '+meta.width+'px)');}}))}
 console.log('FLEET_IMAGES_OK '+photos.length+' vehicles, 20 files, '+bytes+' bytes');

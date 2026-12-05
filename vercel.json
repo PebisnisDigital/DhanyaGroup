@@ -1,5 +1,6 @@
 {
   "framework": null,
   "buildCommand": "node scripts/build-static.mjs",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "installCommand": "npm install --no-audit --no-fund"
 }
