@@ -49,5 +49,9 @@ window.DHANYA_CHECKOUT_LINKS = {
   "service:yacht-island-tour": [],
   "service:culinary-romantic": [],
   "service:spa-wellness": [],
-  "service:private-corporate": []
+  "service:private-corporate": [],
+  "custom:luxury-holiday": [],
+  "custom:adventure-tour": [],
+  "custom:cultural-tour": [],
+  "custom:vip-vvip-tour": []
 };
