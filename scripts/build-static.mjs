@@ -34,3 +34,23 @@ for(const p of reviewedRentalPhotos){
  const meta=await sharp(src).metadata();if(meta.width<960)throw Error('Source below target resolution '+p.slug);
  for(const width of [330,960]){const dest=join(out,'assets/fleet',p.slug+'-'+width+'.jpg');const buf=await sharp(src).rotate().resize({width,withoutEnlargement:true}).jpeg({quality:82,mozjpeg:true}).toBuffer();await writeFile(dest,buf);console.log('REVIEWED_RENTAL_PHOTO '+p.slug+' '+width+' '+buf.length+' bytes');}
 }
+
+const refreshRecords=[["huracan","Lamborghini_Huracán.jpg","Alexandre Prevot",0],["ferrari-488","Ferrari_488_GTB_IMG_4123.jpg","Alexander Migl",1],["bmw-m4","Blue_M4.jpg","MrWalkr",3],["amg-g63","Mercedes-AMG_G_63_W463_Black_(6).jpg","Damian B Oh",4],["avanza-new","2021_Toyota_Avanza_1.5_G_Toyota_Safety_Sense_(Indonesia)_front_view_01.jpg","Andra Febrian",5],["innova-reborn-new","2021_Toyota_Kijang_Innova_2.0_G_(Indonesia)_front_view_01.jpg","Andra Febrian",6],["hiace-new","Toyota_HiAce_Premio_in_Melasti_Beach,_Bali_(25-03-2026).jpg","Sulthan Naufal",10],["bmw-7-new","BMW_7-Series_(G70)_750e_IMG_9358.jpg","Alexander-93",14]];
+if(process.env.VERCEL_ENV!=='production'){
+ await mkdir(join(out,'fleet-review2'),{recursive:true});
+ const items=[];
+ for(const [slug,file] of [...refreshRecords,['mclaren-source','https://balimidori.com/wp-content/uploads/2024/05/McLaren-1.jpg']]){
+ try{
+ let buf;
+ if(file.startsWith('https:')){const res=await fetch(file,{signal:AbortSignal.timeout(12000),headers:{'User-Agent':'Mozilla/5.0'}});if(!res.ok)throw Error('HTTP '+res.status);buf=Buffer.from(await res.arrayBuffer())}else buf=await get(file);
+ const meta=await sharp(buf).metadata();
+ const img=await sharp(buf).rotate().resize(360,235,{fit:'contain',background:'#eeeeee'}).jpeg({quality:70}).toBuffer();
+ items.push({slug,img});console.log('REFRESH_OK '+slug+' '+meta.width+'x'+meta.height);
+ }catch(e){console.log('REFRESH_FAIL '+slug+' '+e.message)}
+ }
+ for(let start=0;start<items.length;start+=3){
+ const group=items.slice(start,start+3),parts=[];
+ for(let i=0;i<group.length;i++){const {slug,img}=group[i];parts.push({input:img,left:0,top:i*260});parts.push({input:Buffer.from('<svg width="360" height="25"><rect width="360" height="25" fill="white"/><text x="8" y="18" font-size="16">'+slug+'</text></svg>'),left:0,top:i*260+235})}
+ const jpeg=await sharp({create:{width:360,height:group.length*260,channels:3,background:'white'}}).composite(parts).jpeg({quality:60}).toBuffer();const base=jpeg.toString('base64');const name='sheet-'+start;for(let i=0;i<base.length;i+=6000)await writeFile(join(out,'fleet-review2',name+'-'+i/6000+'.txt'),base.slice(i,i+6000));console.log('REFRESH_SHEET '+JSON.stringify({name,chunks:Math.ceil(base.length/6000),len:base.length}));
+ }
+}
