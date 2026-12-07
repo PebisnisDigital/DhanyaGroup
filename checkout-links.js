@@ -53,5 +53,6 @@ window.DHANYA_CHECKOUT_LINKS = {
   "custom:luxury-holiday": [],
   "custom:adventure-tour": [],
   "custom:cultural-tour": [],
-  "custom:vip-vvip-tour": []
+  "custom:vip-vvip-tour": [],
+  "car:mclaren-720s": []
 };

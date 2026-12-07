@@ -34,3 +34,22 @@ for(const p of reviewedRentalPhotos){
  const meta=await sharp(src).metadata();if(meta.width<960)throw Error('Source below target resolution '+p.slug);
  for(const width of [330,960]){const dest=join(out,'assets/fleet',p.slug+'-'+width+'.jpg');const buf=await sharp(src).rotate().resize({width,withoutEnlargement:true}).jpeg({quality:82,mozjpeg:true}).toBuffer();await writeFile(dest,buf);console.log('REVIEWED_RENTAL_PHOTO '+p.slug+' '+width+' '+buf.length+' bytes');}
 }
+
+// Visually reviewed real photographs; no real registration numbers are invented.
+const fleetRefresh=[{"slug":"huracan-real","file":"Lamborghini_Huracán.jpg","author":"Alexandre Prevot","idx":0,"plate":[[194,179],[243,178],[243,191],[194,194]]},{"slug":"ferrari-488-real","file":"Ferrari_488_GTB_IMG_4123.jpg","author":"Alexander Migl","idx":1,"plate":[[28,154],[71,157],[70,171],[26,168]]},{"slug":"bmw-m4-real","file":"Blue_M4.jpg","author":"MrWalkr","idx":3,"plate":[[93,158],[165,164],[163,182],[92,177]]},{"slug":"amg-g63-real","file":"Mercedes-AMG_G_63_W463_Black_(6).jpg","author":"Damian B Oh","idx":4,"plate":[[103,148],[161,149],[161,163],[103,162]]},{"slug":"avanza-real","file":"2021_Toyota_Avanza_1.5_G_Toyota_Safety_Sense_(Indonesia)_front_view_01.jpg","author":"Andra Febrian","idx":5},{"slug":"innova-reborn-real","file":"2021_Toyota_Kijang_Innova_2.0_G_(Indonesia)_front_view_01.jpg","author":"Andra Febrian","idx":6},{"slug":"hiace-real","file":"Toyota_HiAce_Premio_in_Melasti_Beach,_Bali_(25-03-2026).jpg","author":"Sulthan Naufal","idx":10},{"slug":"bmw-7-real","file":"BMW_7-Series_(G70)_750e_IMG_9358.jpg","author":"Alexander-93","idx":14,"plate":[[33,164],[69,169],[68,183],[32,178]]},{"slug":"mclaren-720s-real","url":"https://balimidori.com/wp-content/uploads/2024/05/McLaren-1.jpg","author":"Bali Midori","idx":15}];
+async function anonymisePlate(original,points){
+ const raw=await sharp(original).rotate().jpeg({quality:95}).toBuffer();if(!points)return raw;
+ const meta=await sharp(raw).metadata(),w=meta.width,ht=meta.height;
+ const scale=Math.min(360/w,235/ht),ox=(360-w*scale)/2,oy=(235-ht*scale)/2;
+ const p=points.map(([x,y])=>[(x-ox)/scale,(y-oy)/scale]);const cx=p.reduce((s,v)=>s+v[0],0)/4,cy=p.reduce((s,v)=>s+v[1],0)/4;
+ const height=Math.hypot(p[3][0]-p[0][0],p[3][1]-p[0][1]);const angle=Math.atan2(p[1][1]-p[0][1],p[1][0]-p[0][0])*180/Math.PI;
+ const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+ht+'"><polygon points="'+p.map(x=>x.join(',')).join(' ')+'" fill="#171b1b" stroke="#646969" stroke-width="'+Math.max(1,height*.045)+'"/><text x="'+cx+'" y="'+(cy+height*.20)+'" text-anchor="middle" fill="#e9e9e9" font-family="sans-serif" font-weight="bold" font-size="'+height*.62+'" transform="rotate('+angle+' '+cx+' '+cy+')">DK</text></svg>');
+ return sharp(raw).composite([{input:svg}]).jpeg({quality:95}).toBuffer();
+}
+for(const p of fleetRefresh){
+ const cached=await oldFleet(p.slug,960);let src=cached;
+ if(!src){if(p.url){const res=await fetch(p.url,{headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error(p.slug+' HTTP '+res.status);src=Buffer.from(await res.arrayBuffer())}else src=await get(p.file);
+ const meta=await sharp(src).metadata();if(meta.width<960)throw Error('Source below target resolution '+p.slug);
+ src=await anonymisePlate(src,p.plate);}
+ for(const width of [330,960]){const dest=join(out,'assets/fleet',p.slug+'-'+width+'.jpg');const buf=await sharp(src).resize({width,withoutEnlargement:true}).jpeg({quality:82,mozjpeg:true}).toBuffer();await writeFile(dest,buf);console.log('REAL_FLEET_OK '+p.slug+' '+width+' '+buf.length+' bytes');}
+}
