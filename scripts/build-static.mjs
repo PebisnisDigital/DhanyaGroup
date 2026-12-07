@@ -53,3 +53,23 @@ for(const p of fleetRefresh){
  src=await anonymisePlate(src,p.plate);}
  for(const width of [330,960]){const dest=join(out,'assets/fleet',p.slug+'-'+width+'.jpg');const buf=await sharp(src).resize({width,withoutEnlargement:true}).jpeg({quality:82,mozjpeg:true}).toBuffer();await writeFile(dest,buf);console.log('REAL_FLEET_OK '+p.slug+' '+width+' '+buf.length+' bytes');}
 }
+
+if(process.env.VERCEL_ENV!=='production'){
+ const {chromium}=await import('playwright-core');const bundled=(await import('@sparticuz/chromium')).default;
+ const {createServer}=await import('node:http');
+ const mime={'.html':'text/html; charset=utf-8','.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.js':'application/javascript'};
+ const server=createServer(async(req,res)=>{try{const file=join(out,new URL(req.url,'http://localhost').pathname==='/'?'index.html':new URL(req.url,'http://localhost').pathname);const data=await readFile(file);res.writeHead(200,{'Content-Type':mime[file.slice(file.lastIndexOf('.'))]||'application/octet-stream'});res.end(data)}catch{res.writeHead(404);res.end()}});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ let browser;
+ try{
+ browser=await chromium.launch({args:bundled.args,executablePath:await bundled.executablePath(),headless:true});
+ for(const [width,height,dpr] of [[390,844,2],[768,1024,1],[1440,900,1]]){
+ const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr});const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'domcontentloaded'});await page.locator('#mobil').scrollIntoViewIfNeeded();await page.locator('#cars img').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode().catch(()=>null))));
+ const rows=await page.locator('#cars img').evaluateAll(imgs=>imgs.map(i=>({name:i.alt,loaded:i.complete&&i.naturalWidth>0,w:Math.round(i.getBoundingClientRect().width),h:Math.round(i.getBoundingClientRect().height),src:i.currentSrc.split('/').pop()})));
+ console.log('BROWSER_FLEET '+JSON.stringify({width,dpr,rows,errors}));
+ if(rows.length!==16||rows.some(x=>!x.loaded||x.w<50||x.h<40)||errors.length)throw Error('Browser fleet validation failed '+width);
+ if(width===390){const image=await page.locator('#cars').screenshot({type:'jpeg',quality:55});const thumb=await sharp(image).resize({width:390}).jpeg({quality:55}).toBuffer();const base=thumb.toString('base64');await mkdir(join(out,'fleet-browser-review'),{recursive:true});for(let i=0;i<base.length;i+=6000)await writeFile(join(out,'fleet-browser-review','mobile-'+i/6000+'.txt'),base.slice(i,i+6000));console.log('BROWSER_SCREENSHOT '+JSON.stringify({chunks:Math.ceil(base.length/6000),len:base.length}));}
+ await page.close();
+ }
+ }finally{if(browser)await browser.close();server.close();}
+}
