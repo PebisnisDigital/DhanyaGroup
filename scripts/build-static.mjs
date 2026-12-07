@@ -26,14 +26,15 @@ let bytes=0;
 for(let i=0;i<photos.length;i+=2){await Promise.all(photos.slice(i,i+2).map(async([slug,file])=>{const cached=await oldFleet(slug,960);const original=cached||await get(file);for(const width of [330,960]){const dest=join(out,'assets/fleet',slug+'-'+width+'.jpg');const buf=await oldFleet(slug,width)||await sharp(original).rotate().resize({width,withoutEnlargement:true}).jpeg({quality:80,mozjpeg:true}).toBuffer();await writeFile(dest,buf);bytes+=buf.length;console.log('Fleet asset '+slug+'-'+width+' '+buf.length+' bytes');}}))}
 console.log('FLEET_IMAGES_OK '+photos.length+' vehicles, 20 files, '+bytes+' bytes');
 
+
 if(process.env.VERCEL_ENV!=='production'){
- const tiles=[];
- for(let i=0;i<photos.length;i++){
-  const slug=photos[i][0];
-  const pic=await sharp(await readFile(join(out,'assets/fleet',slug+'-960.jpg'))).resize(480,320,{fit:'contain',background:'#ffffff'}).jpeg({quality:85}).toBuffer();
-  const label=Buffer.from('<svg width="480" height="24"><rect width="480" height="24" fill="white"/><text x="6" y="17" font-size="16" fill="black">'+slug+'</text></svg>');
-  tiles.push({input:pic,left:(i%2)*480,top:Math.floor(i/2)*344},{input:label,left:(i%2)*480,top:Math.floor(i/2)*344+320});
+ await mkdir(join(out,'plate-audit'),{recursive:true});
+ const manifest=[];
+ for(const [slug] of photos){
+  const pic=await sharp(await readFile(join(out,'assets/fleet',slug+'-960.jpg'))).resize({width:640}).jpeg({quality:62}).toBuffer();
+  const base=pic.toString('base64');const chunks=Math.ceil(base.length/6000);
+  for(let i=0;i<chunks;i++)await writeFile(join(out,'plate-audit',slug+'-'+i+'.txt'),base.slice(i*6000,(i+1)*6000));
+  const m=await sharp(pic).metadata();manifest.push({slug,chunks,length:base.length,w:m.width,h:m.height});
  }
- const montage=await sharp({create:{width:960,height:1720,channels:3,background:'white'}}).composite(tiles).jpeg({quality:78}).toBuffer();
- const base64=montage.toString('base64');for(let i=0;i<base64.length;i+=3000)console.log('PLATEAUDIT '+String(i/3000).padStart(4,'0')+' '+base64.slice(i,i+3000));console.log('PLATEAUDIT_END '+base64.length);
+ await writeFile(join(out,'plate-audit','manifest.json'),JSON.stringify(manifest));console.log('PLATE_MANIFEST '+JSON.stringify(manifest));
 }
