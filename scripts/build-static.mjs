@@ -25,3 +25,39 @@ await makeWebpAssets('services',servicePhotos);
 let bytes=0;
 for(let i=0;i<photos.length;i+=2){await Promise.all(photos.slice(i,i+2).map(async([slug,file])=>{const cached=await oldFleet(slug,960);const original=cached||await get(file);for(const width of [330,960]){const dest=join(out,'assets/fleet',slug+'-'+width+'.jpg');const buf=await oldFleet(slug,width)||await sharp(original).rotate().resize({width,withoutEnlargement:true}).jpeg({quality:80,mozjpeg:true}).toBuffer();await writeFile(dest,buf);bytes+=buf.length;console.log('Fleet asset '+slug+'-'+width+' '+buf.length+' bytes');}}))}
 console.log('FLEET_IMAGES_OK '+photos.length+' vehicles, 20 files, '+bytes+' bytes');
+
+if(process.env.VERCEL_ENV!=='production'){
+const candidates=[["porsche-911","https://www.bigrentalbali.com/rent/porsche-carrera-911/","porsche|911|carrera"],["lamborghini","https://www.bigrentalbali.com/rent/lamborghini-huracan/","lamborghini|huracan"],["innova-reborn","https://www.bigrentalbali.com/rent/innova-reborn/","innova|reborn"],["hiace","https://www.bigrentalbali.com/rent/hiace-premio/","hiace|premio"],["alphard","https://bikinigaragebali.com/sewa-mobil-mewah/toyota/alphard-transformer/","alphard|transformer"],["mclaren-reference","https://www.bigrentalbali.com/rent/mclaren-720s/","mclaren|720s"]];
+await mkdir(join(out,'fleet-review'),{recursive:true});
+const decode=s=>s.replaceAll('&amp;','&').replaceAll('&#038;','&');
+const ua='Mozilla/5.0 (compatible; DhanyaGroupCatalogueReview/1.0)';
+for(const [slug,page,pattern] of candidates){
+try{
+ const res=await fetch(page,{headers:{'User-Agent':ua},signal:AbortSignal.timeout(12000)});if(!res.ok)throw Error('HTTP '+res.status);
+ const html=await res.text();if(/<title>\s*(Bot Verification|Just a moment)/i.test(html))throw Error('bot verification');
+ const options=[];
+ const match=new RegExp(pattern,'i');
+ function add(raw,context,weight){if(!raw)return;try{const u=new URL(decode(raw),page);if(u.protocol!=='https:'||!/\.(jpe?g|png|webp)(\?|$)/i.test(u.href)||/logo|icon|avatar|placeholder|banner|favicon/i.test(u.href))return;const score=weight+(match.test(u.href)?12:0)+(match.test(context)?8:0);if(score>=8)options.push({url:u.href,score});}catch{}}
+ for(const tag of html.matchAll(/<(?:img|meta|a)\b[^>]*>/gi)){
+  const t=tag[0];const attrs={};for(const a of t.matchAll(/([\w:-]+)\s*=\s*["']([^"']*)["']/g))attrs[a[1].toLowerCase()]=a[2];
+  const ctx=(attrs.alt||'')+' '+(attrs.title||'');
+  if(attrs.property==='og:image')add(attrs.content,slug,10);
+  if(t.startsWith('<img'))for(const key of ['src','data-src','data-large_image','data-lazy-src'])add(attrs[key],ctx,0);
+  if(t.startsWith('<a'))add(attrs.href,ctx,0);
+ }
+ const unique=[...new Map(options.sort((a,b)=>a.score-b.score).map(x=>[x.url,x])).values()].sort((a,b)=>b.score-a.score).slice(0,7);
+ let selected=0;for(const candidate of unique){
+  try{const r=await fetch(candidate.url,{signal:AbortSignal.timeout(12000),headers:{'User-Agent':ua}});if(!r.ok)continue;const buf=Buffer.from(await r.arrayBuffer());if(buf.length>15000000)continue;const m=await sharp(buf).metadata();if(m.width<650||m.height<250)continue;
+   const dest=slug+'-'+selected;
+   const pic=await sharp(buf).rotate().resize({width:800,withoutEnlargement:true}).webp({quality:78}).toBuffer();
+   await writeFile(join(out,'fleet-review',dest+'.webp'),pic);
+   const thumb=await sharp(pic).resize({width:400}).jpeg({quality:48}).toBuffer();
+   const base64=thumb.toString('base64');for(let i=0;i<base64.length;i+=6000)await writeFile(join(out,'fleet-review',dest+'-'+i/6000+'.txt'),base64.slice(i,i+6000));
+   console.log('PHOTO_CANDIDATE '+JSON.stringify({slug,dest,url:candidate.url,width:m.width,height:m.height,chunks:Math.ceil(base64.length/6000),len:base64.length}));
+   if(++selected>=2)break;
+  }catch{}
+ }
+ console.log('PHOTO_SOURCE '+slug+' '+selected+' candidates');
+}catch(e){console.log('PHOTO_BLOCKED '+slug+' '+e.message)}
+}
+}
