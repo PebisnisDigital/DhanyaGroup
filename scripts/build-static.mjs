@@ -25,3 +25,12 @@ await makeWebpAssets('services',servicePhotos);
 let bytes=0;
 for(let i=0;i<photos.length;i+=2){await Promise.all(photos.slice(i,i+2).map(async([slug,file])=>{const cached=await oldFleet(slug,960);const original=cached||await get(file);for(const width of [330,960]){const dest=join(out,'assets/fleet',slug+'-'+width+'.jpg');const buf=await oldFleet(slug,width)||await sharp(original).rotate().resize({width,withoutEnlargement:true}).jpeg({quality:80,mozjpeg:true}).toBuffer();await writeFile(dest,buf);bytes+=buf.length;console.log('Fleet asset '+slug+'-'+width+' '+buf.length+' bytes');}}))}
 console.log('FLEET_IMAGES_OK '+photos.length+' vehicles, 20 files, '+bytes+' bytes');
+
+// Reviewed photographic references: distinct filenames prevent stale cache reuse.
+const reviewedRentalPhotos=[{"idx":11,"slug":"porsche-911-rental","name":"Porsche 911","url":"https://www.bigrentalbali.com/wp-content/uploads/2026/01/porsche-gallery.png","page":"https://www.bigrentalbali.com/rent/porsche-carrera-911/","source":"Big Rental Bali"},{"idx":20,"slug":"alphard-rental","name":"Toyota Alphard","url":"https://bikinigaragebali.com/wp-content/uploads/2024/11/Sewa-Alphard-di-Bali-44.webp","page":"https://bikinigaragebali.com/sewa-mobil-mewah/toyota/alphard-transformer/","source":"Bikini Garage Bali"}];
+for(const p of reviewedRentalPhotos){
+ const cached=await oldFleet(p.slug,960);let src=cached;
+ if(!src){const res=await fetch(p.url,{headers:{'User-Agent':ua},signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error('Rental photo '+p.slug+' HTTP '+res.status);src=Buffer.from(await res.arrayBuffer());}
+ const meta=await sharp(src).metadata();if(meta.width<960)throw Error('Source below target resolution '+p.slug);
+ for(const width of [330,960]){const dest=join(out,'assets/fleet',p.slug+'-'+width+'.jpg');const buf=await sharp(src).rotate().resize({width,withoutEnlargement:true}).jpeg({quality:82,mozjpeg:true}).toBuffer();await writeFile(dest,buf);console.log('REVIEWED_RENTAL_PHOTO '+p.slug+' '+width+' '+buf.length+' bytes');}
+}
